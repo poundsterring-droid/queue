@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>หลังบ้าน – นักวาด</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=6"></script>
-<script src="common.js?v=6"></script>
+<script src="config.js?v=7"></script>
+<script src="common.js?v=7"></script>
 </head>
 <body class="admin">
 
@@ -66,6 +66,20 @@
 
   <h2>รับรูปแล้ว / ยกเลิก / ข้าม</h2>
   <div id="finList" class="list"></div>
+
+  <details class="report" id="report">
+    <summary>📊 รายงานการเข้าบูท</summary>
+    <div class="report-row">
+      <label>วันที่ <input type="date" id="repDate"></label>
+      <label class="chk"><input type="checkbox" id="repAll"> ทุกวัน</label>
+    </div>
+    <div id="repStats"></div>
+    <div class="row">
+      <button id="btnRepLoad" class="secondary">🔄 ดูสรุป</button>
+      <button id="btnRepCsv">⬇️ ดาวน์โหลดรายงาน (Excel)</button>
+    </div>
+    <p id="repMsg" class="msg"></p>
+  </details>
 </section>
 
 <div id="toast" class="toast" hidden></div>
@@ -287,6 +301,98 @@ $('btnNext').onclick = async () => {
   const next = rows.find((r) => r.status === READY_TO_DRAW && !r.artist);
   if (!next) return dashMsg('ยังไม่มีคิวที่ผู้ปกครองยืนยันแล้ว');
   claim(next.id);
+};
+
+// ---------- รายงาน ----------
+$('repDate').value = todayBangkok();
+
+async function fetchReport() {
+  const all = $('repAll').checked;
+  let out = [];
+  for (let from = 0; ; from += 1000) {
+    let q = sb.from('queue').select('*')
+      .order('queue_date').order('queue_no')
+      .range(from, from + 999);
+    if (!all) q = q.eq('queue_date', $('repDate').value);
+    const { data, error } = await q;
+    if (error) throw error;
+    out = out.concat(data);
+    if (data.length < 1000) break;
+  }
+  return out;
+}
+
+function fmtTime(ts) {
+  if (!ts) return '';
+  return new Date(ts).toLocaleString('th-TH', {
+    timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit'
+  });
+}
+
+function renderStats(list) {
+  const n = (f) => list.filter(f).length;
+  const byArtist = {};
+  list.filter((r) => r.artist && ['called', 'done'].includes(r.status))
+    .forEach((r) => { byArtist[r.artist] = (byArtist[r.artist] || 0) + 1; });
+  const artists = Object.entries(byArtist)
+    .map(([a, c]) => esc(a) + ' ' + c + ' รูป').join(' · ') || '–';
+  $('repStats').innerHTML =
+    '<div class="summary">' +
+      '<div><span>' + list.length + '</span><small>ลงทะเบียนทั้งหมด</small></div>' +
+      '<div><span>' + n((r) => r.responded_at && r.status !== 'cancelled' || ['drawing','called','done'].includes(r.status)) + '</span><small>ยืนยันแล้ว</small></div>' +
+      '<div><span>' + n((r) => r.status === 'done') + '</span><small>รับรูปแล้ว</small></div>' +
+      '<div><span>' + n((r) => r.status === 'cancelled') + '</span><small>ยกเลิก</small></div>' +
+    '</div>' +
+    '<p class="small">ยังไม่ยืนยัน ' + n((r) => r.status === 'waiting') +
+    ' · ข้าม ' + n((r) => r.status === 'skipped') +
+    ' · ผลงานนักวาด: ' + artists + '</p>';
+}
+
+$('btnRepLoad').onclick = async () => {
+  $('repMsg').textContent = 'กำลังโหลด...';
+  try { renderStats(await fetchReport()); $('repMsg').textContent = ''; }
+  catch (err) { $('repMsg').textContent = 'โหลดไม่สำเร็จ: ' + err.message; }
+};
+$('report').addEventListener('toggle', () => { if ($('report').open) $('btnRepLoad').click(); });
+
+// กันข้อความที่ขึ้นต้นด้วย = + - @ ไม่ให้ Excel มองเป็นสูตร
+function safeText(v) {
+  const s = String(v ?? '');
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+
+function csvCell(v) {
+  const s = String(v ?? '');
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+
+$('btnRepCsv').onclick = async () => {
+  $('repMsg').textContent = 'กำลังเตรียมไฟล์...';
+  try {
+    const list = await fetchReport();
+    renderStats(list);
+    const head = ['วันที่', 'เลขคิว', 'ชื่อน้อง', 'เบอร์ผู้ปกครอง', 'เวลาลงทะเบียน',
+      'สถานะ', 'เวลายืนยัน/ยกเลิก', 'นักวาด', 'เวลาเริ่มวาด'];
+    const lines = [head.map(csvCell).join(',')];
+    list.forEach((r) => {
+      lines.push([
+        r.queue_date, r.queue_no, safeText(r.name),
+        r.phone ? '="' + r.phone.replace(/[^0-9+\- ]/g, '') + '"' : '',   // กัน Excel ตัดเลข 0 หน้าเบอร์
+        fmtTime(r.created_at), STATUS_TH[r.status] || r.status,
+        fmtTime(r.responded_at), r.artist || '', fmtTime(r.claimed_at)
+      ].map((v, i) => (i === 3 && v ? v : csvCell(v))).join(','));
+    });
+    const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'รายงานบูท-' + ($('repAll').checked ? 'ทั้งหมด' : $('repDate').value) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    $('repMsg').textContent = 'ดาวน์โหลดแล้ว ' + list.length + ' รายการ';
+  } catch (err) {
+    $('repMsg').textContent = 'ดาวน์โหลดไม่สำเร็จ: ' + err.message;
+  }
 };
 
 document.addEventListener('click', (e) => {
