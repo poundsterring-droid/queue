@@ -7,7 +7,7 @@ window.APP_CONFIG = {
   SUPABASE_ANON_KEY: 'sb_publishable_cqoepG9UlIk8CyMmNRlS5A_kogNmJpq',
 
   // ชื่อร้าน/งาน ที่แสดงบนหน้าเว็บ
-  SHOP_NAME: 'ระบบลงทะเบียนคิว',
+  SHOP_NAME: 'กิจกรรมวันเด็ก 🎈',
 
   // แจ้งเตือนผู้ลงทะเบียนเมื่อเหลือคิวก่อนหน้าไม่เกินกี่คิว
   NOTIFY_WHEN_AHEAD: 3,

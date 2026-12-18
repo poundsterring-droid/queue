@@ -67,6 +67,7 @@ form button[type=submit] { width: 100%; margin-top: 8px; }
 .s-waiting   .badge, .badge.s-waiting   { background: #fff3cd; color: #8a6100; }
 .s-confirmed .badge, .badge.s-confirmed { background: #d8f5e1; color: #15703a; }
 .s-called    .badge, .badge.s-called    { background: #dbe6ff; color: #1d47b8; }
+.s-drawing   .badge, .badge.s-drawing   { background: #ffe3cc; color: #a3480a; }
 .s-done      .badge, .badge.s-done      { background: #eceff3; color: #5b6475; }
 .s-cancelled .badge, .badge.s-cancelled { background: #fde0e0; color: #a82424; }
 .s-skipped   .badge, .badge.s-skipped   { background: #f1e4ff; color: #6a2fb0; }
@@ -101,7 +102,19 @@ body.admin { padding: 12px; }
 .qcard.s-waiting { border-left-color: #f2b705; }
 .qcard.s-confirmed { border-left-color: #22a35a; }
 .qcard.s-called { border-left-color: #2457d6; background: #f3f7ff; }
+.qcard.s-drawing { border-left-color: #f07c1e; }
 .qcard.s-cancelled, .qcard.s-skipped, .qcard.s-done { opacity: .7; }
+/* งานของฉัน: รูปใหญ่ */
+.qcard.mine { grid-template-columns: 1fr; border-left-width: 8px; }
+.qcard.mine .thumb { width: 100%; height: auto; max-height: 70vh; object-fit: contain; background: #f3f5f9; }
+.qcard.mine .qact { flex-direction: row; }
+.qcard.mine .qact button { flex: 1; padding: 14px; font-size: 1.05rem; }
+.artist-bar { background: #fff; border-radius: 12px; padding: 4px 16px; margin-top: 10px; }
+.artist-bar label { margin: 10px 0; }
+.artist-tag { display: inline-block; font-size: .8rem; font-weight: 700; color: #a3480a; }
+.consent { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; font-size: .92rem; }
+.consent input { width: 22px; height: 22px; margin: 2px 0 0; flex: 0 0 auto; padding: 0; }
+.qname { font-size: 1rem; font-weight: 600; }
 .thumb { width: 80px; height: 80px; object-fit: cover; border-radius: 10px; cursor: zoom-in; background: #eceff3; }
 .thumb.none { display: flex; align-items: center; justify-content: center; font-size: .75rem; color: #8a93a5; cursor: default; }
 .qno { font-size: 1.4rem; font-weight: 800; }

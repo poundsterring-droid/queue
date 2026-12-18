@@ -2,15 +2,6 @@
 const APP = window.APP_CONFIG;
 const sb = supabase.createClient(APP.SUPABASE_URL, APP.SUPABASE_ANON_KEY);
 
-const STATUS_TH = {
-  waiting: 'รอคิว',
-  confirmed: 'รับคิวแล้ว',
-  called: 'ถึงคิวแล้ว',
-  done: 'เสร็จแล้ว',
-  cancelled: 'ยกเลิกแล้ว',
-  skipped: 'ข้ามคิว'
-};
-
 const $ = (id) => document.getElementById(id);
 
 function todayBangkok() {

@@ -4,25 +4,25 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ลงทะเบียนคิว</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=5">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js"></script>
-<script src="common.js"></script>
+<script src="config.js?v=5"></script>
+<script src="common.js?v=5"></script>
 </head>
 <body>
 <main class="card">
   <h1 id="shopName">ลงทะเบียนคิว</h1>
-  <p class="small">กรอกข้อมูล ถ่ายรูป แล้วกดส่งเพื่อรับหมายเลขคิว</p>
+  <p class="small">กรอกชื่อน้อง ถ่ายรูป แล้วกดส่ง ระบบจะแจ้งเตือนเมื่อถึงคิวน้อง</p>
 
   <p id="existing" class="notice" hidden>
     คุณมีคิววันนี้อยู่แล้ว — <a id="existingLink" href="#">ดูคิวของฉัน</a>
   </p>
 
   <form id="form" novalidate>
-    <label>ชื่อ-นามสกุล
-      <input id="name" required maxlength="100" autocomplete="name">
+    <label>ชื่อเล่นน้อง
+      <input id="name" required maxlength="100" placeholder="เช่น น้องมะลิ">
     </label>
-    <label>เบอร์โทร
+    <label>เบอร์โทรผู้ปกครอง
       <input id="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel">
     </label>
 
@@ -35,6 +35,11 @@
       <input id="photo" type="file" accept="image/*" capture="environment" hidden>
       <input id="photoGallery" type="file" accept="image/*" hidden>
     </div>
+
+    <label class="consent">
+      <input id="consent" type="checkbox">
+      <span>ผู้ปกครองยินยอมให้ถ่ายรูปน้อง เพื่อใช้ในกิจกรรมของบูทนี้เท่านั้น (ไม่เผยแพร่ และลบหลังจบงาน)</span>
+    </label>
 
     <button id="submit" type="submit">ส่งและรับคิว</button>
     <p id="msg" class="msg"></p>
@@ -143,8 +148,9 @@ $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = $('name').value.trim();
   const phone = $('phone').value.trim();
-  if (!name) return showMsg('กรุณากรอกชื่อ');
+  if (!name) return showMsg('กรุณากรอกชื่อน้อง');
   if (!photoBlob) return showMsg('กรุณาถ่ายรูปก่อนส่ง');
+  if (!$('consent').checked) return showMsg('กรุณาติ๊กยินยอมการถ่ายรูปก่อนส่ง');
 
   $('submit').disabled = true;
   showMsg('กำลังส่ง...');

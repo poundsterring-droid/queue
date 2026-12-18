@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>สถานะคิวของฉัน</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=5">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js"></script>
-<script src="common.js"></script>
+<script src="config.js?v=5"></script>
+<script src="common.js?v=5"></script>
 </head>
 <body>
 <main class="card center">
@@ -18,7 +18,7 @@
 
   <div class="stats">
     <div><span id="ahead">–</span><small>คิวก่อนหน้าคุณ</small></div>
-    <div><span id="serving">–</span><small>กำลังให้บริการ</small></div>
+    <div><span id="serving">–</span><small>เรียกคิวล่าสุด</small></div>
   </div>
 
   <div id="alertBox" class="alert" hidden>
@@ -38,6 +38,16 @@
 
 <script>
 $('shopName').textContent = APP.SHOP_NAME;
+
+// ข้อความสถานะที่ผู้ลงทะเบียนเห็น
+const PUBLIC_STATUS = {
+  waiting: 'รอคิว',
+  confirmed: 'ยืนยันแล้ว',
+  called: 'ถึงคิวแล้ว',
+  done: 'เสร็จแล้ว',
+  cancelled: 'ยกเลิกแล้ว',
+  skipped: 'ข้ามคิว'
+};
 
 const id = new URLSearchParams(location.search).get('id') || getMyQueue();
 if (!id) location.replace('index.html');
@@ -80,7 +90,7 @@ async function refresh() {
 
 function render(d) {
   $('qno').textContent = d.queue_no;
-  $('status').textContent = STATUS_TH[d.status] || d.status;
+  $('status').textContent = PUBLIC_STATUS[d.status] || 'รอคิว';
   $('status').className = 'badge s-' + d.status;
 
   const active = d.status === 'waiting' || d.status === 'confirmed';
@@ -92,10 +102,10 @@ function render(d) {
   if (d.status === 'called') {
     key = 'called';
     box.hidden = false;
-    $('alertTitle').textContent = 'ถึงคิวของคุณแล้ว!';
-    $('alertText').textContent = 'กรุณามาที่จุดให้บริการ';
+    $('alertTitle').textContent = 'ถึงคิวน้องแล้ว! 🎉';
+    $('alertText').textContent = 'พาน้องมาที่บูทได้เลย';
     $('btnConfirm').hidden = true;
-    $('btnCancel').hidden = false;
+    $('btnCancel').hidden = true;
   } else if (d.status === 'waiting' && d.ahead <= APP.NOTIFY_WHEN_AHEAD) {
     key = 'near';
     box.hidden = false;
@@ -116,7 +126,7 @@ function render(d) {
   }
 
   const finished = ['done', 'cancelled', 'skipped'].includes(d.status);
-  $('cancelWrap').hidden = finished || d.status === 'called';
+  $('cancelWrap').hidden = finished;
   $('btnNotify').hidden = finished;
 }
 
