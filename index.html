@@ -26,13 +26,13 @@
       <input id="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel">
     </label>
 
-    <div class="photo-box">
+    <div class="photo-box" id="photoBox" role="button" tabindex="0">
       <img id="preview" hidden alt="รูปที่ถ่าย">
-      <span id="photoHint">📷 แตะเพื่อถ่ายรูป</span>
-      <input id="photo" type="file" accept="image/*" capture="environment" aria-label="ถ่ายรูป">
+      <span id="photoHint">📷 แตะเพื่อเปิดกล้อง</span>
     </div>
     <div class="photo-alt">
       <button type="button" id="btnGallery" class="secondary">🖼️ เลือกรูปจากเครื่องแทน</button>
+      <input id="photo" type="file" accept="image/*" capture="environment" hidden>
       <input id="photoGallery" type="file" accept="image/*" hidden>
     </div>
 
@@ -40,6 +40,16 @@
     <p id="msg" class="msg"></p>
   </form>
 </main>
+
+<!-- กล้องในหน้าเว็บ -->
+<div id="camera" class="camera" hidden>
+  <video id="video" autoplay playsinline muted></video>
+  <div class="cam-bar">
+    <button type="button" id="camClose" class="secondary">ปิด</button>
+    <button type="button" id="camShot" class="shutter" aria-label="ถ่ายรูป"></button>
+    <button type="button" id="camFlip" class="secondary">🔄 สลับ</button>
+  </div>
+</div>
 
 <script>
 $('shopName').textContent = APP.SHOP_NAME;
@@ -59,12 +69,75 @@ $('photoGallery').addEventListener('change', onPhoto);
 async function onPhoto(e) {
   const file = e.target.files[0];
   if (!file) return;
-  try { photoBlob = await compressImage(file); }
-  catch (err) { photoBlob = file; }
-  $('preview').src = URL.createObjectURL(photoBlob);
+  try { setPhoto(await compressImage(file)); }
+  catch (err) { setPhoto(file); }
+  e.target.value = '';
+}
+
+function setPhoto(blob) {
+  photoBlob = blob;
+  $('preview').src = URL.createObjectURL(blob);
   $('preview').hidden = false;
   $('photoHint').textContent = 'แตะเพื่อถ่ายใหม่';
+  showMsg('');
 }
+
+// ----- กล้องในหน้าเว็บ (ใช้ได้ทั้งมือถือและคอมที่มีเว็บแคม) -----
+let stream = null;
+let facing = 'environment';
+
+async function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $('photo').click(); // เบราว์เซอร์เก่า: ใช้กล้องของเครื่องแทน
+    return;
+  }
+  try {
+    stopCamera();
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 1280 } },
+      audio: false
+    });
+    $('video').srcObject = stream;
+    $('camera').hidden = false;
+  } catch (err) {
+    console.error(err);
+    $('camera').hidden = true;
+    if (err.name === 'NotAllowedError') {
+      showMsg('ไม่ได้รับอนุญาตให้ใช้กล้อง — กดรูปแม่กุญแจ/ⓘ ข้างช่องลิงก์ แล้วอนุญาต "กล้อง" หรือกด "เลือกรูปจากเครื่องแทน"');
+    } else if (err.name === 'NotFoundError') {
+      showMsg('ไม่พบกล้องในเครื่องนี้ — กด "เลือกรูปจากเครื่องแทน"');
+    } else {
+      $('photo').click();
+    }
+  }
+}
+
+function stopCamera() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+}
+
+function closeCamera() {
+  stopCamera();
+  $('camera').hidden = true;
+}
+
+function takeShot() {
+  const v = $('video');
+  if (!v.videoWidth) return;
+  const scale = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * scale);
+  c.height = Math.round(v.videoHeight * scale);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  c.toBlob((b) => { if (b) setPhoto(b); closeCamera(); }, 'image/jpeg', 0.85);
+}
+
+$('photoBox').addEventListener('click', openCamera);
+$('photoBox').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openCamera(); } });
+$('camShot').addEventListener('click', takeShot);
+$('camClose').addEventListener('click', closeCamera);
+$('camFlip').addEventListener('click', () => { facing = facing === 'environment' ? 'user' : 'environment'; openCamera(); });
 
 $('form').addEventListener('submit', async (e) => {
   e.preventDefault();
