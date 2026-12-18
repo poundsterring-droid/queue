@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>หลังบ้าน – นักวาด</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=13">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=7"></script>
-<script src="common.js?v=7"></script>
+<script src="config.js?v=13"></script>
+<script src="common.js?v=13"></script>
 </head>
 <body class="admin">
 
@@ -46,6 +46,14 @@
     <div><span id="cntDone">0</span><small>รับรูปแล้ว</small></div>
   </div>
 
+  <div class="round-bar">
+    <p id="pauseBanner" class="pause-banner" hidden></p>
+    <div class="row">
+      <button id="btnRound" class="next round">📣 เรียกรอบถัดไป</button>
+      <button id="btnPause" class="next pause">⏸️ พักบูท</button>
+    </div>
+    <p class="small" id="roundInfo"></p>
+  </div>
   <button id="btnNext" class="next">🎨 รับงานถัดไป</button>
   <p id="dashMsg" class="msg"></p>
 
@@ -97,9 +105,11 @@ const STATUS_TH = {
 };
 
 let rows = [];
+let booth = { paused: false, pause_message: null };
 const photoUrls = {};
 let channel = null;
 const READY_TO_DRAW = 'confirmed';
+const IN_PROGRESS = ['waiting', 'confirmed', 'drawing', 'called'];
 
 function dashMsg(t) { $('dashMsg').textContent = t; }
 function me() { return $('artistName').value.trim(); }
@@ -148,6 +158,8 @@ async function load() {
     .order('queue_no');
   if (error) { dashMsg('โหลดข้อมูลไม่ได้: ' + error.message); return; }
   rows = data;
+  const st = await sb.from('booth_settings').select('*').eq('id', 1).maybeSingle();
+  if (st.data) booth = st.data;
   await loadPhotos(rows);
   render();
 }
@@ -186,6 +198,9 @@ function subscribe() {
         alertStaff('คิว #' + r.queue_no + ' ' + r.name + ' ยืนยันแล้ว พร้อมวาด 🎨');
       }
     })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'booth_settings' }, (payload) => {
+      if (payload.new && payload.new.id === 1) { booth = payload.new; render(); }
+    })
     .subscribe((status) => {
       $('live').textContent = status === 'SUBSCRIBED' ? '🟢 เรียลไทม์' : '🟠 กำลังเชื่อมต่อ';
     });
@@ -208,6 +223,20 @@ function render(highlightId) {
   const others = rows.filter((r) => r.status === 'drawing' && !(name && r.artist === name));
   const wait = rows.filter((r) => r.status === READY_TO_DRAW);
   const pending = rows.filter((r) => r.status === 'waiting');
+  // สถานะพักบูท
+  $('pauseBanner').hidden = !booth.paused;
+  $('pauseBanner').textContent = '⏸️ บูทพักอยู่' + (booth.pause_message ? ': ' + booth.pause_message : '') +
+    ' — ไม่เรียกรอบใหม่จนกว่าจะเปิดบูทต่อ';
+  $('btnPause').textContent = booth.paused ? '▶️ เปิดบูทต่อ' : '⏸️ พักบูท';
+  $('btnPause').classList.toggle('resume', booth.paused);
+  $('btnRound').disabled = booth.paused;
+
+  // รอบปัจจุบัน = คิวที่ถูกเรียกแล้วและยังไม่จบ
+  const round = rows.filter((r) => r.invited_at && IN_PROGRESS.includes(r.status));
+  const notCalled = rows.filter((r) => r.status === 'waiting' && !r.invited_at).length;
+  $('roundInfo').textContent = round.length
+    ? 'รอบที่กำลังเรียก: ' + round.map((r) => '#' + r.queue_no).join(' ') + ' · รอเรียกอีก ' + notCalled + ' คิว'
+    : (notCalled ? 'ยังไม่มีรอบที่กำลังเรียก — กด "เรียกรอบถัดไป" เพื่อเริ่ม (รอเรียก ' + notCalled + ' คิว)' : 'ไม่มีคิวรอเรียก');
   const ready = rows.filter((r) => r.status === 'called');
   const fin = rows.filter((r) => ['done', 'cancelled', 'skipped'].includes(r.status));
 
@@ -241,7 +270,8 @@ function card(r, big) {
     : url
     ? '<img class="thumb" src="' + esc(url) + '" data-full="' + esc(url) + '" alt="รูปน้อง">'
     : '<div class="thumb none">ไม่มีรูป</div>';
-  const artist = r.artist ? '<span class="artist-tag">🎨 ' + esc(r.artist) + '</span>' : '';
+  const artist = r.artist ? '<span class="artist-tag">🎨 ' + esc(r.artist) + '</span>'
+    : (r.status === 'waiting' && r.invited_at ? '<span class="artist-tag">📣 เรียกแล้ว รอยืนยัน</span>' : '');
   return '<div class="qcard s-' + r.status + (big ? ' mine' : '') + '" data-row="' + r.id + '">' +
     photo +
     '<div class="qinfo">' +
@@ -296,6 +326,28 @@ async function doAction(act, id) {
   if (act === 'skip') return update(id, { status: 'skipped' });
   if (act === 'restore') return update(id, { status: 'waiting', artist: null, claimed_at: null });
 }
+
+$('btnPause').onclick = async () => {
+  let msg = null;
+  if (!booth.paused) {
+    msg = prompt('ข้อความแจ้งผู้ปกครอง (เว้นว่างได้)', 'พักชั่วคราว กลับมาเวลา 13:00 น.');
+    if (msg === null) return; // กดยกเลิก
+  }
+  const { data, error } = await sb.rpc('set_booth_pause', { p_paused: !booth.paused, p_message: msg });
+  if (error) return dashMsg('ทำรายการไม่สำเร็จ: ' + error.message);
+  booth = { paused: data.paused, pause_message: data.paused ? msg : null };
+  dashMsg(data.paused ? 'พักบูทแล้ว ⏸️' : 'เปิดบูทต่อแล้ว ▶️' + (data.called ? ' · เรียกรอบถัดไป ' + data.called + ' คิว 📣' : ''));
+  load();
+};
+
+$('btnRound').onclick = async () => {
+  const active = rows.filter((r) => r.invited_at && IN_PROGRESS.includes(r.status));
+  if (active.length && !confirm('รอบปัจจุบันยังเหลือ ' + active.length + ' คิวที่ยังไม่จบ\nเรียกรอบถัดไปเลยไหม?')) return;
+  const { data, error } = await sb.rpc('call_next_round');
+  if (error) return dashMsg('เรียกรอบไม่สำเร็จ: ' + error.message);
+  dashMsg(data ? 'เรียกแล้ว ' + data + ' คิว 📣' : 'ไม่มีคิวรอเรียก');
+  load();
+};
 
 $('btnNext').onclick = async () => {
   const next = rows.find((r) => r.status === READY_TO_DRAW && !r.artist);

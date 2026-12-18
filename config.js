@@ -7,10 +7,11 @@ window.APP_CONFIG = {
   SUPABASE_ANON_KEY: 'sb_publishable_cqoepG9UlIk8CyMmNRlS5A_kogNmJpq',
 
   // ชื่อร้าน/งาน ที่แสดงบนหน้าเว็บ
-  SHOP_NAME: 'กิจกรรมวันเด็ก 🎈',
+  SHOP_NAME: 'ลงทะเบียนมินิฮาร์ท 💗',
 
-  // แจ้งเตือนผู้ลงทะเบียนเมื่อเหลือคิวก่อนหน้าไม่เกินกี่คิว
-  NOTIFY_WHEN_AHEAD: 3,
+  // จำนวนคนต่อรอบ (ต้องตรงกับ limit ในไฟล์ SQL) และเวลาโดยประมาณต่อรอบ (นาที)
+  ROUND_SIZE: 5,
+  ROUND_MINUTES: 5,
 
   // หน้าสถานะคิวเช็กข้อมูลใหม่ทุกกี่วินาที
   POLL_SECONDS: 5
