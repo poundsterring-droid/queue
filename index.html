@@ -4,15 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ลงทะเบียนคิว</title>
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=11">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=7"></script>
-<script src="common.js?v=7"></script>
+<script src="config.js?v=11"></script>
+<script src="common.js?v=11"></script>
 </head>
 <body>
 <main class="card">
   <h1 id="shopName">ลงทะเบียนคิว</h1>
   <p class="small">กรอกชื่อน้อง ถ่ายรูป แล้วกดส่ง ระบบจะแจ้งเตือนเมื่อถึงคิวน้อง</p>
+
+  <p id="pausedNotice" class="notice paused" hidden></p>
 
   <p id="existing" class="notice" hidden>
     คุณมีคิววันนี้อยู่แล้ว — <a id="existingLink" href="#">ดูคิวของฉัน</a>
@@ -64,6 +66,16 @@ if (myId) {
   $('existing').hidden = false;
   $('existingLink').href = 'status.html?id=' + encodeURIComponent(myId);
 }
+
+// แจ้งถ้าบูทพักอยู่ (ยังลงทะเบียนรอไว้ได้)
+sb.rpc('get_booth_status').then(({ data }) => {
+  if (data && data.paused) {
+    $('pausedNotice').textContent = '⏸️ บูทพักชั่วคราว' +
+      (data.pause_message ? ' — ' + data.pause_message : '') +
+      ' · ลงทะเบียนรอไว้ได้ ระบบจะแจ้งเตือนเมื่อเรียกคิว';
+    $('pausedNotice').hidden = false;
+  }
+}).catch(() => {});
 
 let photoBlob = null;
 
