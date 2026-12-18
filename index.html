@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ลงทะเบียนคิว</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <script src="common.js"></script>
@@ -26,11 +26,15 @@
       <input id="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel">
     </label>
 
-    <label class="photo-box" for="photo">
+    <div class="photo-box">
       <img id="preview" hidden alt="รูปที่ถ่าย">
       <span id="photoHint">📷 แตะเพื่อถ่ายรูป</span>
-    </label>
-    <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+      <input id="photo" type="file" accept="image/*" capture="environment" aria-label="ถ่ายรูป">
+    </div>
+    <div class="photo-alt">
+      <button type="button" id="btnGallery" class="secondary">🖼️ เลือกรูปจากเครื่องแทน</button>
+      <input id="photoGallery" type="file" accept="image/*" hidden>
+    </div>
 
     <button id="submit" type="submit">ส่งและรับคิว</button>
     <p id="msg" class="msg"></p>
@@ -48,7 +52,11 @@ if (myId) {
 
 let photoBlob = null;
 
-$('photo').addEventListener('change', async (e) => {
+$('btnGallery').addEventListener('click', () => $('photoGallery').click());
+$('photo').addEventListener('change', onPhoto);
+$('photoGallery').addEventListener('change', onPhoto);
+
+async function onPhoto(e) {
   const file = e.target.files[0];
   if (!file) return;
   try { photoBlob = await compressImage(file); }
@@ -56,7 +64,7 @@ $('photo').addEventListener('change', async (e) => {
   $('preview').src = URL.createObjectURL(photoBlob);
   $('preview').hidden = false;
   $('photoHint').textContent = 'แตะเพื่อถ่ายใหม่';
-});
+}
 
 $('form').addEventListener('submit', async (e) => {
   e.preventDefault();

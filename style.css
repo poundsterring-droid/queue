@@ -29,11 +29,19 @@ form button[type=submit] { width: 100%; margin-top: 8px; }
 .notice { background: #eef3ff; padding: 10px 12px; border-radius: 10px; }
 
 .photo-box {
+  position: relative;
   display: flex; align-items: center; justify-content: center; flex-direction: column;
   min-height: 180px; border: 2px dashed #b9c2d3; border-radius: 12px;
   cursor: pointer; overflow: hidden; color: #4a5468; font-weight: 600;
 }
 .photo-box img { width: 100%; max-height: 320px; object-fit: contain; }
+/* ช่องเลือกไฟล์โปร่งใสวางทับทั้งกล่อง แตะตรงไหนก็เปิดกล้อง (ใช้ได้ทุกเบราว์เซอร์มือถือ) */
+.photo-box input[type=file] {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  margin: 0; padding: 0; border: 0; opacity: 0; cursor: pointer; font-size: 0;
+}
+.photo-alt { margin: 8px 0 4px; }
+.photo-alt button { width: 100%; padding: 10px; font-weight: 500; }
 
 /* หน้าสถานะคิว */
 .big { font-size: 5rem; font-weight: 800; color: #2457d6; line-height: 1.1; }
