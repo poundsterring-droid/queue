@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>สถานะคิวของฉัน</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=5"></script>
-<script src="common.js?v=5"></script>
+<script src="config.js?v=6"></script>
+<script src="common.js?v=6"></script>
 </head>
 <body>
 <main class="card center">
@@ -106,15 +106,24 @@ function render(d) {
     $('alertText').textContent = 'พาน้องมาที่บูทได้เลย';
     $('btnConfirm').hidden = true;
     $('btnCancel').hidden = true;
-  } else if (d.status === 'waiting' && d.ahead <= APP.NOTIFY_WHEN_AHEAD) {
-    key = 'near';
+  } else if (d.status === 'waiting') {
+    // ต้องยืนยันก่อน คิวถึงจะเริ่ม — ถ้าคิวใกล้แล้วแต่ยังไม่ยืนยัน จะแจ้งเตือนซ้ำ
+    const near = d.ahead <= APP.NOTIFY_WHEN_AHEAD;
+    if (near) key = 'near';
     box.hidden = false;
-    $('alertTitle').textContent = 'ใกล้ถึงคิวแล้ว!';
-    $('alertText').textContent = d.ahead === 0
-      ? 'คุณเป็นคิวถัดไป กรุณากดรับคิวหรือยกเลิก'
-      : 'เหลืออีก ' + d.ahead + ' คิว กรุณากดรับคิวหรือยกเลิก';
+    $('alertTitle').textContent = near ? 'ใกล้ถึงคิวแล้ว! กรุณากดยืนยัน' : 'กรุณากดยืนยันคิว';
+    $('alertText').textContent = 'คิวของน้องจะเริ่มหลังจากกดยืนยันเท่านั้น';
+    $('btnConfirm').textContent = '✅ ยืนยันคิว';
     $('btnConfirm').hidden = false;
     $('btnCancel').hidden = false;
+  } else if (d.status === 'confirmed') {
+    box.hidden = false;
+    $('alertTitle').textContent = 'ยืนยันคิวแล้ว ✅';
+    $('alertText').textContent = d.ahead === 0
+      ? 'ใกล้ถึงคิวน้องแล้ว ระบบจะแจ้งเตือนเมื่อถึงคิว'
+      : 'มีคิวก่อนหน้าอีก ' + d.ahead + ' คิว ระบบจะแจ้งเตือนเมื่อถึงคิวน้อง';
+    $('btnConfirm').hidden = true;
+    $('btnCancel').hidden = true;
   } else {
     box.hidden = true;
   }

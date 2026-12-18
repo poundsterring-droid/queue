@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>หลังบ้าน – นักวาด</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=5"></script>
-<script src="common.js?v=5"></script>
+<script src="config.js?v=6"></script>
+<script src="common.js?v=6"></script>
 </head>
 <body class="admin">
 
@@ -52,7 +52,7 @@
   <h2>🖌️ งานของฉัน</h2>
   <div id="mineList" class="list"></div>
 
-  <h2>⏳ รอนักวาด</h2>
+  <h2>⏳ รอนักวาด (ผู้ปกครองยืนยันแล้ว)</h2>
   <div id="waitList" class="list"></div>
 
   <h2>👀 นักวาดคนอื่นกำลังวาด</h2>
@@ -60,6 +60,9 @@
 
   <h2>🎁 วาดเสร็จ รอรับรูป</h2>
   <div id="readyList" class="list"></div>
+
+  <h2>🔒 รอผู้ปกครองยืนยัน <span class="small" id="cntPending"></span></h2>
+  <div id="pendingList" class="list"></div>
 
   <h2>รับรูปแล้ว / ยกเลิก / ข้าม</h2>
   <div id="finList" class="list"></div>
@@ -70,7 +73,7 @@
 
 <script>
 const STATUS_TH = {
-  waiting: 'รอคิว',
+  waiting: 'รอยืนยัน',
   confirmed: 'ยืนยันแล้ว',
   drawing: 'กำลังวาด',
   called: 'วาดเสร็จ รอรับรูป',
@@ -82,7 +85,7 @@ const STATUS_TH = {
 let rows = [];
 const photoUrls = {};
 let channel = null;
-const WAITING = ['waiting', 'confirmed'];
+const READY_TO_DRAW = 'confirmed';
 
 function dashMsg(t) { $('dashMsg').textContent = t; }
 function me() { return $('artistName').value.trim(); }
@@ -161,12 +164,12 @@ function subscribe() {
       render(r.id);
 
       if (!old) {
-        alertStaff('มีน้องลงทะเบียนใหม่: คิว #' + r.queue_no + ' ' + r.name);
+        alertStaff('มีน้องลงทะเบียนใหม่: คิว #' + r.queue_no + ' (รอผู้ปกครองยืนยัน)', true);
       } else if (old.status !== r.status && r.status === 'cancelled') {
         const mine = old.artist && old.artist === me();
         alertStaff((mine ? '⚠️ งานที่คุณวาดอยู่ ' : '') + 'คิว #' + r.queue_no + ' ยกเลิกแล้ว ❌');
       } else if (old.status !== r.status && r.status === 'confirmed') {
-        alertStaff('คิว #' + r.queue_no + ' ผู้ปกครองยืนยันแล้ว ✅', true);
+        alertStaff('คิว #' + r.queue_no + ' ' + r.name + ' ยืนยันแล้ว พร้อมวาด 🎨');
       }
     })
     .subscribe((status) => {
@@ -189,18 +192,21 @@ function render(highlightId) {
   const name = me();
   const mine = rows.filter((r) => r.status === 'drawing' && name && r.artist === name);
   const others = rows.filter((r) => r.status === 'drawing' && !(name && r.artist === name));
-  const wait = rows.filter((r) => WAITING.includes(r.status));
+  const wait = rows.filter((r) => r.status === READY_TO_DRAW);
+  const pending = rows.filter((r) => r.status === 'waiting');
   const ready = rows.filter((r) => r.status === 'called');
   const fin = rows.filter((r) => ['done', 'cancelled', 'skipped'].includes(r.status));
 
   $('cntWait').textContent = wait.length;
+  $('cntPending').textContent = pending.length ? '(' + pending.length + ')' : '';
   $('cntDrawing').textContent = mine.length + others.length;
   $('cntReady').textContent = ready.length;
   $('cntDone').textContent = rows.filter((r) => r.status === 'done').length;
 
   $('mineList').innerHTML = mine.map((r) => card(r, true)).join('') ||
     '<p class="empty">' + (name ? 'ยังไม่มีงาน — กด "รับงานถัดไป" หรือกด "รับงาน" ที่คิวด้านล่าง' : 'พิมพ์ชื่อคุณในช่อง "ฉันคือนักวาด" ก่อนนะ') + '</p>';
-  $('waitList').innerHTML = wait.map((r) => card(r)).join('') || '<p class="empty">ไม่มีคิวรอ</p>';
+  $('waitList').innerHTML = wait.map((r) => card(r)).join('') || '<p class="empty">ไม่มีคิวที่ยืนยันแล้ว</p>';
+  $('pendingList').innerHTML = pending.map((r) => card(r)).join('') || '<p class="empty">–</p>';
   $('othersList').innerHTML = others.map((r) => card(r)).join('') || '<p class="empty">–</p>';
   $('readyList').innerHTML = ready.map((r) => card(r)).join('') || '<p class="empty">–</p>';
   $('finList').innerHTML = fin.slice().reverse().map((r) => card(r)).join('') || '<p class="empty">–</p>';
@@ -216,7 +222,9 @@ function card(r, big) {
   const time = new Date(r.created_at).toLocaleTimeString('th-TH', {
     timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit'
   });
-  const photo = url
+  const photo = r.status === 'waiting'
+    ? '<div class="thumb none">🔒 รอยืนยัน</div>'
+    : url
     ? '<img class="thumb" src="' + esc(url) + '" data-full="' + esc(url) + '" alt="รูปน้อง">'
     : '<div class="thumb none">ไม่มีรูป</div>';
   const artist = r.artist ? '<span class="artist-tag">🎨 ' + esc(r.artist) + '</span>' : '';
@@ -235,7 +243,8 @@ function actions(r) {
   const b = (act, label, cls) =>
     '<button class="' + (cls || '') + '" data-act="' + act + '" data-id="' + r.id + '">' + label + '</button>';
   const isMine = r.artist && r.artist === me();
-  if (WAITING.includes(r.status)) return b('claim', '🎨 รับงาน') + b('skip', 'ข้าม', 'secondary');
+  if (r.status === 'waiting') return b('skip', 'ข้าม', 'secondary');
+  if (r.status === READY_TO_DRAW) return b('claim', '🎨 รับงาน') + b('skip', 'ข้าม', 'secondary');
   if (r.status === 'drawing' && isMine) return b('finish', '✅ วาดเสร็จ') + b('release', '↩️ ปล่อยงาน', 'secondary');
   if (r.status === 'drawing') return '';
   if (r.status === 'called') return b('handover', '🎁 ส่งมอบแล้ว');
@@ -259,9 +268,9 @@ async function claim(id) {
   if (!name) { dashMsg('พิมพ์ชื่อคุณในช่อง "ฉันคือนักวาด" ก่อนรับงาน'); $('artistName').focus(); return; }
   const ok = await update(id,
     { status: 'drawing', artist: name, claimed_at: new Date().toISOString() },
-    (q) => q.is('artist', null).in('status', WAITING));
+    (q) => q.is('artist', null).eq('status', READY_TO_DRAW));
   if (ok) { dashMsg(''); window.scrollTo({ top: 0, behavior: 'smooth' }); }
-  else { dashMsg('คิวนี้มีนักวาดคนอื่นรับไปแล้ว'); load(); }
+  else { dashMsg('รับงานไม่ได้ — มีนักวาดคนอื่นรับไปแล้ว หรือผู้ปกครองยกเลิก'); load(); }
 }
 
 async function doAction(act, id) {
@@ -275,8 +284,8 @@ async function doAction(act, id) {
 }
 
 $('btnNext').onclick = async () => {
-  const next = rows.find((r) => WAITING.includes(r.status) && !r.artist);
-  if (!next) return dashMsg('ไม่มีคิวรอวาด');
+  const next = rows.find((r) => r.status === READY_TO_DRAW && !r.artist);
+  if (!next) return dashMsg('ยังไม่มีคิวที่ผู้ปกครองยืนยันแล้ว');
   claim(next.id);
 };
 
