@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>หลังบ้าน – คิววันนี้</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+</head>
+<body class="admin">
+
+<section id="login" class="card" hidden>
+  <h1>เข้าสู่ระบบหลังบ้าน</h1>
+  <form id="loginForm">
+    <label>อีเมล<input id="email" type="email" required autocomplete="username"></label>
+    <label>รหัสผ่าน<input id="password" type="password" required autocomplete="current-password"></label>
+    <button type="submit">เข้าสู่ระบบ</button>
+  </form>
+  <p id="msg" class="msg"></p>
+</section>
+
+<section id="dash" hidden>
+  <header class="topbar">
+    <div>
+      <strong id="shopName"></strong>
+      <span class="small" id="live">🟠 กำลังเชื่อมต่อ</span>
+    </div>
+    <div class="row">
+      <button id="btnSound" class="secondary">🔈 เปิดเสียงเตือน</button>
+      <button id="btnLogout" class="secondary">ออกจากระบบ</button>
+    </div>
+  </header>
+
+  <div class="summary">
+    <div><span id="serving">–</span><small>กำลังให้บริการ</small></div>
+    <div><span id="cntWaiting">0</span><small>รอคิว</small></div>
+    <div><span id="cntConfirmed">0</span><small>รับคิวแล้ว</small></div>
+    <div><span id="cntCancelled">0</span><small>ยกเลิก</small></div>
+  </div>
+
+  <button id="btnNext" class="next">📣 เรียกคิวถัดไป</button>
+  <p id="dashMsg" class="msg"></p>
+
+  <h2>คิวที่ยังไม่เสร็จ</h2>
+  <div id="activeList" class="list"></div>
+
+  <h2>เสร็จ / ยกเลิก / ข้าม</h2>
+  <div id="finList" class="list"></div>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+<div id="lightbox" class="lightbox" hidden><img id="lightImg" alt=""></div>
+
+<script>
+let rows = [];
+const photoUrls = {};
+let channel = null;
+const ACTIVE = ['waiting', 'confirmed', 'called'];
+
+function dashMsg(t) { $('dashMsg').textContent = t; }
+
+async function init() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) showDash(); else $('login').hidden = false;
+}
+
+$('loginForm').onsubmit = async (e) => {
+  e.preventDefault();
+  showMsg('กำลังเข้าสู่ระบบ...');
+  const { error } = await sb.auth.signInWithPassword({
+    email: $('email').value.trim(),
+    password: $('password').value
+  });
+  if (error) return showMsg('เข้าสู่ระบบไม่สำเร็จ: ' + error.message);
+  showMsg('');
+  showDash();
+};
+
+$('btnLogout').onclick = async () => {
+  await sb.auth.signOut();
+  location.reload();
+};
+
+$('btnSound').onclick = async () => {
+  if (await unlockAudio()) {
+    beep(1);
+    $('btnSound').textContent = '🔊 เสียงเตือนเปิดอยู่';
+  }
+};
+
+async function showDash() {
+  $('login').hidden = true;
+  $('dash').hidden = false;
+  $('shopName').textContent = APP.SHOP_NAME;
+  await load();
+  subscribe();
+  setInterval(load, 60000); // ดึงข้อมูลซ้ำทุก 1 นาที กันพลาดตอนเน็ตหลุด
+}
+
+async function load() {
+  const { data, error } = await sb.from('queue')
+    .select('*')
+    .eq('queue_date', todayBangkok())
+    .order('queue_no');
+  if (error) { dashMsg('โหลดข้อมูลไม่ได้: ' + error.message); return; }
+  rows = data;
+  await loadPhotos(rows);
+  render();
+}
+
+async function loadPhotos(list) {
+  const need = list.filter((r) => r.photo_path && !photoUrls[r.photo_path]).map((r) => r.photo_path);
+  if (!need.length) return;
+  const { data } = await sb.storage.from('photos').createSignedUrls(need, 60 * 60 * 12);
+  (data || []).forEach((d) => { if (d.signedUrl) photoUrls[d.path] = d.signedUrl; });
+}
+
+function subscribe() {
+  if (channel) return;
+  channel = sb.channel('queue-admin')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'queue' }, async (payload) => {
+      const r = payload.new;
+      if (!r || !r.id || r.queue_date !== todayBangkok()) return;
+      const i = rows.findIndex((x) => x.id === r.id);
+      const old = i >= 0 ? rows[i] : null;
+      if (i >= 0) rows[i] = r;
+      else { rows.push(r); rows.sort((a, b) => a.queue_no - b.queue_no); }
+      await loadPhotos([r]);
+      render(r.id);
+
+      if (!old) alertStaff('มีคนลงทะเบียนใหม่: คิว #' + r.queue_no + ' ' + r.name);
+      else if (old.status !== r.status && r.status === 'confirmed') alertStaff('คิว #' + r.queue_no + ' กดรับคิวแล้ว ✅');
+      else if (old.status !== r.status && r.status === 'cancelled') alertStaff('คิว #' + r.queue_no + ' ยกเลิกคิว ❌');
+    })
+    .subscribe((status) => {
+      $('live').textContent = status === 'SUBSCRIBED' ? '🟢 เรียลไทม์' : '🟠 กำลังเชื่อมต่อ';
+    });
+}
+
+let toastTimer = null;
+function alertStaff(text) {
+  beep(2);
+  flashTitle(text);
+  const t = $('toast');
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 5000);
+}
+
+function render(highlightId) {
+  const active = rows.filter((r) => ACTIVE.includes(r.status));
+  const fin = rows.filter((r) => !ACTIVE.includes(r.status));
+
+  $('serving').textContent = rows.filter((r) => r.status === 'called').map((r) => r.queue_no).join(', ') || '–';
+  $('cntWaiting').textContent = rows.filter((r) => r.status === 'waiting').length;
+  $('cntConfirmed').textContent = rows.filter((r) => r.status === 'confirmed').length;
+  $('cntCancelled').textContent = rows.filter((r) => r.status === 'cancelled').length;
+
+  $('activeList').innerHTML = active.map(card).join('') || '<p class="empty">ยังไม่มีคิวที่รออยู่</p>';
+  $('finList').innerHTML = fin.slice().reverse().map(card).join('') || '<p class="empty">–</p>';
+
+  if (highlightId) {
+    const el = document.querySelector('[data-row="' + highlightId + '"]');
+    if (el) el.classList.add('flash');
+  }
+}
+
+function card(r) {
+  const url = photoUrls[r.photo_path];
+  const time = new Date(r.created_at).toLocaleTimeString('th-TH', {
+    timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit'
+  });
+  const photo = url
+    ? '<img class="thumb" src="' + esc(url) + '" data-full="' + esc(url) + '" alt="รูปผู้ลงทะเบียน">'
+    : '<div class="thumb none">ไม่มีรูป</div>';
+  return '<div class="qcard s-' + r.status + '" data-row="' + r.id + '">' +
+    photo +
+    '<div class="qinfo">' +
+      '<div class="qno">#' + r.queue_no + '</div>' +
+      '<div class="qname">' + esc(r.name) + '</div>' +
+      '<div class="small">' + esc(r.phone || '') + (r.phone ? ' · ' : '') + time + '</div>' +
+      '<span class="badge s-' + r.status + '">' + (STATUS_TH[r.status] || r.status) + '</span>' +
+    '</div>' +
+    '<div class="qact">' + actions(r) + '</div>' +
+  '</div>';
+}
+
+function actions(r) {
+  const b = (status, label, cls) =>
+    '<button class="' + (cls || '') + '" data-act="' + status + '" data-id="' + r.id + '">' + label + '</button>';
+  if (r.status === 'called') return b('done', 'เสร็จ') + b('skipped', 'ไม่มา', 'secondary');
+  if (r.status === 'waiting' || r.status === 'confirmed') return b('called', 'เรียก') + b('skipped', 'ข้าม', 'secondary');
+  return b('waiting', 'คืนคิว', 'secondary');
+}
+
+async function setStatus(id, status) {
+  const { data, error } = await sb.from('queue').update({ status }).eq('id', id).select().single();
+  if (error) { dashMsg('อัปเดตไม่สำเร็จ: ' + error.message); return false; }
+  const i = rows.findIndex((x) => x.id === id);
+  if (i >= 0) rows[i] = data;
+  render();
+  return true;
+}
+
+$('btnNext').onclick = async () => {
+  const next = rows.find((r) => r.status === 'waiting' || r.status === 'confirmed');
+  if (!next) return dashMsg('ไม่มีคิวที่รออยู่');
+  dashMsg('');
+  for (const c of rows.filter((r) => r.status === 'called')) await setStatus(c.id, 'done');
+  await setStatus(next.id, 'called');
+};
+
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-act]');
+  if (btn) { setStatus(btn.dataset.id, btn.dataset.act); return; }
+  const img = e.target.closest('img.thumb');
+  if (img) { $('lightImg').src = img.dataset.full; $('lightbox').hidden = false; return; }
+  if (e.target.closest('#lightbox')) $('lightbox').hidden = true;
+});
+
+init();
+</script>
+</body>
+</html>

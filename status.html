@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>สถานะคิวของฉัน</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+</head>
+<body>
+<main class="card center">
+  <p class="small" id="shopName"></p>
+  <p>หมายเลขคิวของคุณ</p>
+  <div class="big" id="qno">–</div>
+  <p><span class="badge" id="status">กำลังโหลด...</span></p>
+
+  <div class="stats">
+    <div><span id="ahead">–</span><small>คิวก่อนหน้าคุณ</small></div>
+    <div><span id="serving">–</span><small>กำลังให้บริการ</small></div>
+  </div>
+
+  <div id="alertBox" class="alert" hidden>
+    <h2 id="alertTitle"></h2>
+    <p id="alertText"></p>
+    <div class="row">
+      <button id="btnConfirm">✅ รับคิว</button>
+      <button id="btnCancel" class="danger">❌ ยกเลิก</button>
+    </div>
+  </div>
+
+  <button id="btnNotify" class="secondary">🔔 แตะเพื่อเปิดเสียงและการแจ้งเตือน</button>
+  <p class="small">เปิดหน้านี้ค้างไว้ ระบบจะเตือนเมื่อใกล้ถึงคิวของคุณ</p>
+  <p class="small" id="cancelWrap"><a href="#" id="cancelLink">ยกเลิกคิว</a></p>
+  <p id="msg" class="msg"></p>
+</main>
+
+<script>
+$('shopName').textContent = APP.SHOP_NAME;
+
+const id = new URLSearchParams(location.search).get('id') || getMyQueue();
+if (!id) location.replace('index.html');
+
+let lastAlertKey = storeGet('alerted_' + id) || '';
+let swReg = null;
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then((r) => { swReg = r; }).catch(() => {});
+}
+
+$('btnNotify').onclick = async () => {
+  const ok = await unlockAudio();
+  if (ok) beep(1);
+  if ('Notification' in window && Notification.permission === 'default') {
+    try { await Notification.requestPermission(); } catch (e) {}
+  }
+  $('btnNotify').textContent = '🔔 เปิดการแจ้งเตือนแล้ว';
+  $('btnNotify').disabled = true;
+};
+
+async function notify(title, body) {
+  beep(3);
+  try { if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]); } catch (e) {}
+  flashTitle(title);
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try {
+      if (swReg) await swReg.showNotification(title, { body, tag: 'queue', renotify: true });
+      else new Notification(title, { body });
+    } catch (e) {}
+  }
+}
+
+async function refresh() {
+  const { data, error } = await sb.rpc('get_queue_status', { p_id: id });
+  if (error) { showMsg('เชื่อมต่อไม่ได้ กำลังลองใหม่...'); return; }
+  if (!data) { showMsg('ไม่พบคิวนี้'); return; }
+  showMsg('');
+  render(data);
+}
+
+function render(d) {
+  $('qno').textContent = d.queue_no;
+  $('status').textContent = STATUS_TH[d.status] || d.status;
+  $('status').className = 'badge s-' + d.status;
+
+  const active = d.status === 'waiting' || d.status === 'confirmed';
+  $('ahead').textContent = active ? d.ahead : '–';
+  $('serving').textContent = d.now_serving ?? '–';
+
+  const box = $('alertBox');
+  let key = '';
+  if (d.status === 'called') {
+    key = 'called';
+    box.hidden = false;
+    $('alertTitle').textContent = 'ถึงคิวของคุณแล้ว!';
+    $('alertText').textContent = 'กรุณามาที่จุดให้บริการ';
+    $('btnConfirm').hidden = true;
+    $('btnCancel').hidden = false;
+  } else if (d.status === 'waiting' && d.ahead <= APP.NOTIFY_WHEN_AHEAD) {
+    key = 'near';
+    box.hidden = false;
+    $('alertTitle').textContent = 'ใกล้ถึงคิวแล้ว!';
+    $('alertText').textContent = d.ahead === 0
+      ? 'คุณเป็นคิวถัดไป กรุณากดรับคิวหรือยกเลิก'
+      : 'เหลืออีก ' + d.ahead + ' คิว กรุณากดรับคิวหรือยกเลิก';
+    $('btnConfirm').hidden = false;
+    $('btnCancel').hidden = false;
+  } else {
+    box.hidden = true;
+  }
+
+  if (key && key !== lastAlertKey) {
+    lastAlertKey = key;
+    storeSet('alerted_' + id, key);
+    notify($('alertTitle').textContent, $('alertText').textContent);
+  }
+
+  const finished = ['done', 'cancelled', 'skipped'].includes(d.status);
+  $('cancelWrap').hidden = finished || d.status === 'called';
+  $('btnNotify').hidden = finished;
+}
+
+async function respond(action) {
+  if (action === 'cancel' && !confirm('ยืนยันยกเลิกคิว?')) return;
+  const { error } = await sb.rpc('respond_queue', { p_id: id, p_action: action });
+  if (error) { showMsg('ทำรายการไม่สำเร็จ: ' + error.message); return; }
+  refresh();
+}
+
+$('btnConfirm').onclick = () => respond('confirm');
+$('btnCancel').onclick = () => respond('cancel');
+$('cancelLink').onclick = (e) => { e.preventDefault(); respond('cancel'); };
+
+refresh();
+setInterval(refresh, APP.POLL_SECONDS * 1000);
+</script>
+</body>
+</html>

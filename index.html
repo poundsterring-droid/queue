@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ลงทะเบียนคิว</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+</head>
+<body>
+<main class="card">
+  <h1 id="shopName">ลงทะเบียนคิว</h1>
+  <p class="small">กรอกข้อมูล ถ่ายรูป แล้วกดส่งเพื่อรับหมายเลขคิว</p>
+
+  <p id="existing" class="notice" hidden>
+    คุณมีคิววันนี้อยู่แล้ว — <a id="existingLink" href="#">ดูคิวของฉัน</a>
+  </p>
+
+  <form id="form" novalidate>
+    <label>ชื่อ-นามสกุล
+      <input id="name" required maxlength="100" autocomplete="name">
+    </label>
+    <label>เบอร์โทร
+      <input id="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel">
+    </label>
+
+    <label class="photo-box" for="photo">
+      <img id="preview" hidden alt="รูปที่ถ่าย">
+      <span id="photoHint">📷 แตะเพื่อถ่ายรูป</span>
+    </label>
+    <input id="photo" type="file" accept="image/*" capture="environment" hidden>
+
+    <button id="submit" type="submit">ส่งและรับคิว</button>
+    <p id="msg" class="msg"></p>
+  </form>
+</main>
+
+<script>
+$('shopName').textContent = APP.SHOP_NAME;
+
+const myId = getMyQueue();
+if (myId) {
+  $('existing').hidden = false;
+  $('existingLink').href = 'status.html?id=' + encodeURIComponent(myId);
+}
+
+let photoBlob = null;
+
+$('photo').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try { photoBlob = await compressImage(file); }
+  catch (err) { photoBlob = file; }
+  $('preview').src = URL.createObjectURL(photoBlob);
+  $('preview').hidden = false;
+  $('photoHint').textContent = 'แตะเพื่อถ่ายใหม่';
+});
+
+$('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = $('name').value.trim();
+  const phone = $('phone').value.trim();
+  if (!name) return showMsg('กรุณากรอกชื่อ');
+  if (!photoBlob) return showMsg('กรุณาถ่ายรูปก่อนส่ง');
+
+  $('submit').disabled = true;
+  showMsg('กำลังส่ง...');
+  try {
+    const path = todayBangkok() + '/' + crypto.randomUUID() + '.jpg';
+    const up = await sb.storage.from('photos').upload(path, photoBlob, {
+      contentType: photoBlob.type || 'image/jpeg',
+      upsert: false
+    });
+    if (up.error) throw up.error;
+
+    const { data, error } = await sb.rpc('register_queue', {
+      p_name: name, p_phone: phone, p_photo_path: path
+    });
+    if (error) throw error;
+
+    const row = Array.isArray(data) ? data[0] : data;
+    saveMyQueue(row.id);
+    location.href = 'status.html?id=' + encodeURIComponent(row.id);
+  } catch (err) {
+    console.error(err);
+    showMsg('ส่งไม่สำเร็จ: ' + (err.message || err));
+    $('submit').disabled = false;
+  }
+});
+</script>
+</body>
+</html>
