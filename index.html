@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ลงทะเบียนมินิฮาร์ท</title>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=13"></script>
-<script src="common.js?v=13"></script>
+<script src="config.js?v=14"></script>
+<script src="common.js?v=14"></script>
 </head>
 <body>
 <main class="card">
@@ -17,13 +17,26 @@
   <p id="pausedNotice" class="notice paused" hidden></p>
 
   <p id="existing" class="notice" hidden>
-    คุณมีคิววันนี้อยู่แล้ว — <a id="existingLink" href="#">ดูคิวของฉัน</a>
+    <span id="existingText"></span><a id="existingLink" href="status.html">ดูคิวทั้งหมด</a>
+    <br><span class="small">ลงทะเบียนน้องอีกคนได้ที่ฟอร์มด้านล่าง</span>
   </p>
 
   <form id="form" novalidate>
     <label>ชื่อเล่นน้อง
       <input id="name" required maxlength="100" placeholder="เช่น น้องมะลิ">
     </label>
+    <div class="two-col">
+      <label>อายุน้อง
+        <select id="age" required>
+          <option value="">เลือกอายุ</option>
+        </select>
+      </label>
+      <label>จังหวัด
+        <select id="province" required>
+          <option value="">เลือกจังหวัด</option>
+        </select>
+      </label>
+    </div>
     <label>เบอร์โทรผู้ปกครอง
       <input id="phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel">
     </label>
@@ -61,11 +74,19 @@
 <script>
 $('shopName').textContent = APP.SHOP_NAME;
 
-const myId = getMyQueue();
-if (myId) {
+const myIds = getMyQueues();
+if (myIds.length) {
   $('existing').hidden = false;
-  $('existingLink').href = 'status.html?id=' + encodeURIComponent(myId);
+  $('existingText').textContent = 'มือถือนี้ลงทะเบียนไว้แล้ว ' + myIds.length + ' คน — ';
+  $('existingLink').href = 'status.html';
 }
+
+// ตัวเลือกอายุ / จังหวัด
+for (let a = 0; a <= 16; a++) $('age').add(new Option(ageText(a), a));
+PROVINCES.forEach((p) => $('province').add(new Option(p, p)));
+// พี่น้อง: เติมเบอร์และจังหวัดจากการลงทะเบียนครั้งก่อนให้เลย
+if (storeGet('lastProvince')) $('province').value = storeGet('lastProvince');
+if (storeGet('lastPhone')) $('phone').value = storeGet('lastPhone');
 
 // แจ้งถ้าบูทพักอยู่ (ยังลงทะเบียนรอไว้ได้)
 sb.rpc('get_booth_status').then(({ data }) => {
@@ -161,6 +182,8 @@ $('form').addEventListener('submit', async (e) => {
   const name = $('name').value.trim();
   const phone = $('phone').value.trim();
   if (!name) return showMsg('กรุณากรอกชื่อน้อง');
+  if ($('age').value === '') return showMsg('กรุณาเลือกอายุน้อง');
+  if (!$('province').value) return showMsg('กรุณาเลือกจังหวัด');
   if (!photoBlob) return showMsg('กรุณาถ่ายรูปก่อนส่ง');
   if (!$('consent').checked) return showMsg('กรุณาติ๊กยินยอมการถ่ายรูปก่อนส่ง');
 
@@ -175,13 +198,16 @@ $('form').addEventListener('submit', async (e) => {
     if (up.error) throw up.error;
 
     const { data, error } = await sb.rpc('register_queue', {
-      p_name: name, p_phone: phone, p_photo_path: path
+      p_name: name, p_phone: phone, p_photo_path: path,
+      p_age: Number($('age').value), p_province: $('province').value
     });
     if (error) throw error;
 
     const row = Array.isArray(data) ? data[0] : data;
     saveMyQueue(row.id);
-    location.href = 'status.html?id=' + encodeURIComponent(row.id);
+    storeSet('lastProvince', $('province').value);
+    storeSet('lastPhone', phone);
+    location.href = 'status.html';
   } catch (err) {
     console.error(err);
     showMsg('ส่งไม่สำเร็จ: ' + (err.message || err));

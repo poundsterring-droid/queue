@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>หลังบ้าน – นักวาด</title>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=13"></script>
-<script src="common.js?v=13"></script>
+<script src="config.js?v=14"></script>
+<script src="common.js?v=14"></script>
 </head>
 <body class="admin">
 
@@ -276,7 +276,7 @@ function card(r, big) {
     photo +
     '<div class="qinfo">' +
       '<div class="qno">#' + r.queue_no + ' <span class="qname">' + esc(r.name) + '</span></div>' +
-      '<div class="small">' + esc(r.phone || '') + (r.phone ? ' · ' : '') + time + '</div>' +
+      '<div class="small">' + [ageText(r.child_age), r.province, r.phone, time].filter(Boolean).map(esc).join(' · ') + '</div>' +
       '<span class="badge s-' + r.status + '">' + (STATUS_TH[r.status] || r.status) + '</span> ' + artist +
     '</div>' +
     '<div class="qact">' + actions(r) + '</div>' +
@@ -382,6 +382,24 @@ function fmtTime(ts) {
   });
 }
 
+function ageGroup(a) {
+  if (a === null || a === undefined) return null;
+  if (a <= 3) return '0–3 ปี';
+  if (a <= 6) return '4–6 ปี';
+  if (a <= 9) return '7–9 ปี';
+  if (a <= 12) return '10–12 ปี';
+  return '13 ปีขึ้นไป';
+}
+
+function topCounts(list, keyFn, keepOrder) {
+  const m = {};
+  list.forEach((r) => { const k = keyFn(r); if (k) m[k] = (m[k] || 0) + 1; });
+  let e = Object.entries(m);
+  if (!keepOrder) e.sort((a, b) => b[1] - a[1]);
+  else e.sort((a, b) => a[0].localeCompare(b[0], 'th', { numeric: true }));
+  return e.map(([k, c]) => esc(k) + ' ' + c).join(' · ') || '–';
+}
+
 function renderStats(list) {
   const n = (f) => list.filter(f).length;
   const byArtist = {};
@@ -398,7 +416,9 @@ function renderStats(list) {
     '</div>' +
     '<p class="small">ยังไม่ยืนยัน ' + n((r) => r.status === 'waiting') +
     ' · ข้าม ' + n((r) => r.status === 'skipped') +
-    ' · ผลงานนักวาด: ' + artists + '</p>';
+    ' · ผลงานนักวาด: ' + artists + '</p>' +
+    '<p class="small"><b>จังหวัด:</b> ' + topCounts(list, (r) => r.province) + '</p>' +
+    '<p class="small"><b>อายุ:</b> ' + topCounts(list, (r) => ageGroup(r.child_age), true) + '</p>';
 }
 
 $('btnRepLoad').onclick = async () => {
@@ -424,16 +444,16 @@ $('btnRepCsv').onclick = async () => {
   try {
     const list = await fetchReport();
     renderStats(list);
-    const head = ['วันที่', 'เลขคิว', 'ชื่อน้อง', 'เบอร์ผู้ปกครอง', 'เวลาลงทะเบียน',
+    const head = ['วันที่', 'เลขคิว', 'ชื่อน้อง', 'อายุ', 'จังหวัด', 'เบอร์ผู้ปกครอง', 'เวลาลงทะเบียน',
       'สถานะ', 'เวลายืนยัน/ยกเลิก', 'นักวาด', 'เวลาเริ่มวาด'];
     const lines = [head.map(csvCell).join(',')];
     list.forEach((r) => {
       lines.push([
-        r.queue_date, r.queue_no, safeText(r.name),
+        r.queue_date, r.queue_no, safeText(r.name), ageText(r.child_age), r.province || '',
         r.phone ? '="' + r.phone.replace(/[^0-9+\- ]/g, '') + '"' : '',   // กัน Excel ตัดเลข 0 หน้าเบอร์
         fmtTime(r.created_at), STATUS_TH[r.status] || r.status,
         fmtTime(r.responded_at), r.artist || '', fmtTime(r.claimed_at)
-      ].map((v, i) => (i === 3 && v ? v : csvCell(v))).join(','));
+      ].map((v, i) => (i === 5 && v ? v : csvCell(v))).join(','));
     });
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');

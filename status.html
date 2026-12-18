@@ -4,35 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>คิวมินิฮาร์ท</title>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=13"></script>
-<script src="common.js?v=13"></script>
+<script src="config.js?v=14"></script>
+<script src="common.js?v=14"></script>
 </head>
 <body>
 <main class="card center">
-  <p class="small" id="shopName"></p>
-  <p>หมายเลขคิวของคุณ</p>
-  <div class="big" id="qno">–</div>
-  <p><span class="badge" id="status">กำลังโหลด...</span></p>
+  <h1 id="shopName" class="title-sm"></h1>
+  <p class="small" id="countText"></p>
 
-  <div class="stats">
-    <div><span id="ahead">–</span><small>คิวก่อนหน้าคุณ</small></div>
-    <div><span id="serving">–</span><small>เรียกคิวล่าสุด</small></div>
-  </div>
+  <div id="queues"></div>
 
-  <div id="alertBox" class="alert" hidden>
-    <h2 id="alertTitle"></h2>
-    <p id="alertText"></p>
-    <div class="row">
-      <button id="btnConfirm">✅ รับคิว</button>
-      <button id="btnCancel" class="danger">❌ ยกเลิก</button>
-    </div>
-  </div>
-
-  <button id="btnNotify" class="secondary">🔔 แตะเพื่อเปิดเสียงและการแจ้งเตือน</button>
-  <p class="small">เปิดหน้านี้ค้างไว้ ระบบจะเตือนเมื่อใกล้ถึงคิวของคุณ</p>
-  <p class="small" id="cancelWrap"><a href="#" id="cancelLink">ยกเลิกคิว</a></p>
+  <button id="btnNotify" class="secondary wide">🔔 แตะเพื่อเปิดเสียงและการแจ้งเตือน</button>
+  <p class="small">เปิดหน้านี้ค้างไว้ ระบบจะเตือนเมื่อเรียกคิวน้อง</p>
+  <a class="add-child" href="index.html">➕ ลงทะเบียนน้องอีกคน</a>
   <p id="msg" class="msg"></p>
 </main>
 
@@ -49,10 +35,13 @@ const PUBLIC_STATUS = {
   skipped: 'ข้ามคิว'
 };
 
-const id = new URLSearchParams(location.search).get('id') || getMyQueue();
-if (!id) location.replace('index.html');
+// คิวจากลิงก์ (ถ้ามี) + ทุกคิวที่ลงทะเบียนจากมือถือเครื่องนี้วันนี้
+const urlId = new URLSearchParams(location.search).get('id');
+if (urlId) saveMyQueue(urlId);
+const ids = getMyQueues();
+if (!ids.length) location.replace('index.html');
 
-let lastAlertKey = storeGet('alerted_' + id) || '';
+const lastData = {};
 let swReg = null;
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then((r) => { swReg = r; }).catch(() => {});
@@ -80,86 +69,86 @@ async function notify(title, body) {
   }
 }
 
-async function refresh() {
-  const { data, error } = await sb.rpc('get_queue_status', { p_id: id });
-  if (error) { showMsg('เชื่อมต่อไม่ได้ กำลังลองใหม่...'); return; }
-  if (!data) { showMsg('ไม่พบคิวนี้'); return; }
-  showMsg('');
-  render(data);
-}
-
-function render(d) {
-  $('qno').textContent = d.queue_no;
-  $('status').textContent = PUBLIC_STATUS[d.status] || 'รอคิว';
-  $('status').className = 'badge s-' + d.status;
-
-  const active = d.status === 'waiting' || d.status === 'confirmed';
-  $('ahead').textContent = active ? d.ahead : '–';
-  $('serving').textContent = d.now_serving ?? '–';
-
-  const box = $('alertBox');
-  let key = '';
+// ข้อความ/ปุ่มของแต่ละคิว
+function view(d) {
+  const who = d.name ? 'น้อง' + d.name.replace(/^น้อง/, '') : 'น้อง';
   if (d.status === 'called') {
-    key = 'called';
-    box.hidden = false;
-    $('alertTitle').textContent = 'ถึงคิวน้องแล้ว! 🎉';
-    $('alertText').textContent = 'แสดงหน้านี้กับเจ้าหน้าที่ที่บูทได้เลย';
-    $('btnConfirm').hidden = true;
-    $('btnCancel').hidden = true;
-  } else if (d.status === 'waiting' && d.invited) {
-    // ถึงรอบแล้ว: แจ้งเตือนให้กดยืนยัน
-    key = 'invited';
-    box.hidden = false;
-    $('alertTitle').textContent = 'เรียกคิวน้องแล้ว! 📣';
-    $('alertText').textContent = 'กรุณากดยืนยันว่าจะมาต่อคิวที่บูท';
-    $('btnConfirm').textContent = '✅ ยืนยัน จะมาต่อคิว';
-    $('btnConfirm').hidden = false;
-    $('btnCancel').hidden = false;
-  } else if (d.status === 'waiting') {
-    // ยังไม่ถึงรอบ: ยังไม่ต้องทำอะไร
-    box.hidden = false;
+    return { key: 'called', title: 'ถึงคิว' + who + 'แล้ว! 🎉', text: 'แสดงหน้านี้กับเจ้าหน้าที่ที่บูทได้เลย', alert: true };
+  }
+  if (d.status === 'waiting' && d.invited) {
+    return { key: 'invited', title: 'เรียกคิว' + who + 'แล้ว! 📣', text: 'กรุณากดยืนยันว่าจะมาต่อคิวที่บูท', alert: true, confirm: true, cancel: true };
+  }
+  if (d.status === 'waiting') {
     if (d.paused) {
-      $('alertTitle').textContent = 'บูทพักชั่วคราว ⏸️';
-      $('alertText').textContent = (d.pause_message ? d.pause_message + ' — ' : '') +
-        'คิวของน้องยังอยู่ครบ ระบบจะแจ้งเตือนเมื่อกลับมาเรียกคิว';
-    } else {
-      const rounds = Math.floor((d.wait_rank || 0) / APP.ROUND_SIZE) + 1;
-      $('alertTitle').textContent = 'รอเรียกคิว ⏳ อีกประมาณ ' + (rounds * APP.ROUND_MINUTES) + ' นาที';
-      $('alertText').textContent = 'ยังไม่ต้องมาที่บูท ระบบจะแจ้งเตือนเมื่อเรียกคิวน้อง เปิดหน้านี้ค้างไว้ได้เลย';
+      return { title: 'บูทพักชั่วคราว ⏸️', text: (d.pause_message ? d.pause_message + ' — ' : '') + 'คิวยังอยู่ครบ ระบบจะแจ้งเตือนเมื่อกลับมาเรียกคิว', cancelLink: true };
     }
-    $('btnConfirm').hidden = true;
-    $('btnCancel').hidden = true;
-  } else if (d.status === 'confirmed') {
-    box.hidden = false;
-    $('alertTitle').textContent = 'ยืนยันแล้ว ✅';
-    $('alertText').textContent = 'เชิญพาน้องมาต่อคิวที่บูทได้เลย';
-    $('btnConfirm').hidden = true;
-    $('btnCancel').hidden = true;
-  } else {
-    box.hidden = true;
+    const rounds = Math.floor((d.wait_rank || 0) / APP.ROUND_SIZE) + 1;
+    return { title: 'รอเรียกคิว ⏳ อีกประมาณ ' + (rounds * APP.ROUND_MINUTES) + ' นาที', text: 'ยังไม่ต้องมาที่บูท ระบบจะแจ้งเตือนเมื่อเรียกคิว', cancelLink: true };
   }
-
-  if (key && key !== lastAlertKey) {
-    lastAlertKey = key;
-    storeSet('alerted_' + id, key);
-    notify($('alertTitle').textContent, $('alertText').textContent);
+  if (d.status === 'confirmed') {
+    return { title: 'ยืนยันแล้ว ✅', text: 'เชิญพา' + who + 'มาต่อคิวที่บูทได้เลย', cancelLink: true };
   }
-
-  const finished = ['done', 'cancelled', 'skipped'].includes(d.status);
-  $('cancelWrap').hidden = finished;
-  $('btnNotify').hidden = finished;
+  return { title: '', text: '' };
 }
 
-async function respond(action) {
-  if (action === 'cancel' && !confirm('ยืนยันยกเลิกคิว?')) return;
-  const { error } = await sb.rpc('respond_queue', { p_id: id, p_action: action });
+function cardHtml(id, d) {
+  if (!d) return '<div class="qbox"><p class="small">ไม่พบคิวนี้</p></div>';
+  const v = view(d);
+  const extra = [d.child_age_text, d.province].filter(Boolean).join(' · ');
+  return '<div class="qbox s-' + d.status + (v.alert ? ' alerting' : '') + '">' +
+    '<div class="qhead">' +
+      '<div><div class="qname-lg">' + esc(d.name || '') + '</div>' +
+      (extra ? '<div class="small">' + esc(extra) + '</div>' : '') + '</div>' +
+      '<div class="qnum"><small>คิว</small>' + d.queue_no + '</div>' +
+    '</div>' +
+    '<span class="badge s-' + d.status + '">' + (PUBLIC_STATUS[d.status] || 'รอคิว') + '</span>' +
+    (v.title ? '<h2>' + esc(v.title) + '</h2><p>' + esc(v.text) + '</p>' : '') +
+    ((v.confirm || v.cancel) ? '<div class="row">' +
+      (v.confirm ? '<button data-act="confirm" data-id="' + id + '">✅ ยืนยัน จะมาต่อคิว</button>' : '') +
+      (v.cancel ? '<button class="danger" data-act="cancel" data-id="' + id + '">❌ ยกเลิก</button>' : '') +
+    '</div>' : '') +
+    (v.cancelLink ? '<p class="small"><a href="#" data-act="cancel" data-id="' + id + '">ยกเลิกคิวนี้</a></p>' : '') +
+  '</div>';
+}
+
+async function refresh() {
+  const results = await Promise.all(ids.map((id) =>
+    sb.rpc('get_queue_status', { p_id: id }).then((r) => r, () => ({ error: true }))));
+  if (results.some((r) => r.error)) showMsg('เชื่อมต่อไม่ได้ กำลังลองใหม่...'); else showMsg('');
+
+  // ถ้าโหลดคิวไหนไม่ได้ชั่วคราว ใช้ข้อมูลล่าสุดของคิวนั้นแทน
+  results.forEach((r, i) => { if (!r.error) lastData[ids[i]] = r.data; });
+  const list = ids.map((id) => ({ id, d: lastData[id] })).filter((x) => x.d !== undefined);
+  list.forEach((x) => { if (x.d) x.d.child_age_text = ageText(x.d.child_age); });
+
+  $('countText').textContent = ids.length > 1 ? 'คิวของน้อง ๆ ' + ids.length + ' คน' : '';
+  $('queues').innerHTML = list.map((x) => cardHtml(x.id, x.d)).join('');
+
+  // แจ้งเตือนแยกทีละคิว ไม่เตือนซ้ำ
+  list.forEach((x) => {
+    if (!x.d) return;
+    const v = view(x.d);
+    const last = storeGet('alerted_' + x.id) || '';
+    if (v.key && v.key !== last) {
+      storeSet('alerted_' + x.id, v.key);
+      notify(v.title, v.text);
+    }
+  });
+
+  const allDone = list.length && list.every((x) => x.d && ['done', 'cancelled', 'skipped'].includes(x.d.status));
+  $('btnNotify').hidden = allDone;
+}
+
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  e.preventDefault();
+  const action = el.dataset.act;
+  if (action === 'cancel' && !confirm('ยืนยันยกเลิกคิวนี้?')) return;
+  const { error } = await sb.rpc('respond_queue', { p_id: el.dataset.id, p_action: action });
   if (error) { showMsg('ทำรายการไม่สำเร็จ: ' + error.message); return; }
   refresh();
-}
-
-$('btnConfirm').onclick = () => respond('confirm');
-$('btnCancel').onclick = () => respond('cancel');
-$('cancelLink').onclick = (e) => { e.preventDefault(); respond('cancel'); };
+});
 
 refresh();
 setInterval(refresh, APP.POLL_SECONDS * 1000);

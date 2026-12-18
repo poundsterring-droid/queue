@@ -4,6 +4,27 @@ const sb = supabase.createClient(APP.SUPABASE_URL, APP.SUPABASE_ANON_KEY);
 
 const $ = (id) => document.getElementById(id);
 
+const PROVINCES = [
+  'กรุงเทพมหานคร', 'กระบี่', 'กาญจนบุรี', 'กาฬสินธุ์', 'กำแพงเพชร', 'ขอนแก่น', 'จันทบุรี',
+  'ฉะเชิงเทรา', 'ชลบุรี', 'ชัยนาท', 'ชัยภูมิ', 'ชุมพร', 'เชียงราย', 'เชียงใหม่', 'ตรัง', 'ตราด',
+  'ตาก', 'นครนายก', 'นครปฐม', 'นครพนม', 'นครราชสีมา', 'นครศรีธรรมราช', 'นครสวรรค์',
+  'นนทบุรี', 'นราธิวาส', 'น่าน', 'บึงกาฬ', 'บุรีรัมย์', 'ปทุมธานี', 'ประจวบคีรีขันธ์',
+  'ปราจีนบุรี', 'ปัตตานี', 'พระนครศรีอยุธยา', 'พะเยา', 'พังงา', 'พัทลุง', 'พิจิตร',
+  'พิษณุโลก', 'เพชรบุรี', 'เพชรบูรณ์', 'แพร่', 'ภูเก็ต', 'มหาสารคาม', 'มุกดาหาร',
+  'แม่ฮ่องสอน', 'ยโสธร', 'ยะลา', 'ร้อยเอ็ด', 'ระนอง', 'ระยอง', 'ราชบุรี', 'ลพบุรี', 'ลำปาง',
+  'ลำพูน', 'เลย', 'ศรีสะเกษ', 'สกลนคร', 'สงขลา', 'สตูล', 'สมุทรปราการ', 'สมุทรสงคราม',
+  'สมุทรสาคร', 'สระแก้ว', 'สระบุรี', 'สิงห์บุรี', 'สุโขทัย', 'สุพรรณบุรี', 'สุราษฎร์ธานี',
+  'สุรินทร์', 'หนองคาย', 'หนองบัวลำภู', 'อ่างทอง', 'อำนาจเจริญ', 'อุดรธานี', 'อุตรดิตถ์',
+  'อุทัยธานี', 'อุบลราชธานี'
+];
+
+function ageText(a) {
+  if (a === null || a === undefined) return '';
+  if (a === 0) return 'ต่ำกว่า 1 ปี';
+  if (a >= 16) return '16 ปีขึ้นไป';
+  return a + ' ปี';
+}
+
 function todayBangkok() {
   return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
 }
@@ -27,14 +48,26 @@ function storeSet(key, val) {
   try { localStorage.setItem(key, val); } catch (e) { /* ignore */ }
 }
 
+// เก็บได้หลายคิวต่อเครื่อง (ผู้ปกครองที่มีลูกหลายคน)
+function getMyQueues() {
+  try {
+    const v = JSON.parse(storeGet('myQueues'));
+    if (v && v.date === todayBangkok() && Array.isArray(v.ids)) return v.ids;
+  } catch (e) {}
+  try { // รูปแบบเก่า (คิวเดียว)
+    const o = JSON.parse(storeGet('myQueue'));
+    if (o && o.date === todayBangkok() && o.id) return [o.id];
+  } catch (e) {}
+  return [];
+}
 function saveMyQueue(id) {
-  storeSet('myQueue', JSON.stringify({ id, date: todayBangkok() }));
+  const ids = getMyQueues();
+  if (!ids.includes(id)) ids.push(id);
+  storeSet('myQueues', JSON.stringify({ date: todayBangkok(), ids }));
 }
 function getMyQueue() {
-  try {
-    const v = JSON.parse(storeGet('myQueue'));
-    return v && v.date === todayBangkok() ? v.id : null;
-  } catch (e) { return null; }
+  const ids = getMyQueues();
+  return ids.length ? ids[ids.length - 1] : null;
 }
 
 // ย่อรูปก่อนอัปโหลด ให้ส่งเร็วและประหยัดพื้นที่
